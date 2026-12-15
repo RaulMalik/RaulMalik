@@ -139,79 +139,129 @@ def jitter(key, i):
     return hashlib.sha256(f"{key}/{i}".encode()).digest()[0] / 256
 
 
-def circle(cx, cy, r):
-    return f"M{cx - r:.1f} {cy:.1f}a{r} {r} 0 1 0 {2 * r} 0a{r} {r} 0 1 0 {-2 * r} 0"
+# --- pixel art --------------------------------------------------------------------------------------------------
+
+PX = 3  # one pixel of the field, in the picture's units
 
 
-def clump(x0, ground, h, kind, key, th):
-    """One week's crops as a few paths, keyed by colour."""
-    out = {}
+class Sprite:
+    """A set of pixels, each a colour, drawn as merged runs so the picture stays small."""
 
-    def add(colour, d):
-        out.setdefault(colour, []).append(d)
+    def __init__(self):
+        self.cells = {}
 
-    if h <= 0:  # a week with none: bare soil with a few sprouts just showing
+    def put(self, i, j, colour):
+        self.cells[(int(i), int(j))] = colour
+
+    def at(self, x, y, colour):  # a point in picture units, snapped to its pixel
+        self.put(math.floor(x / PX), math.floor(y / PX), colour)
+
+    def curve(self, x0, y0, cx, cy, x1, y1, colour):
+        steps = max(4, int(math.hypot(x1 - x0, y1 - y0) / PX * 2))
+        for k in range(steps + 1):
+            t = k / steps
+            self.at((1 - t) ** 2 * x0 + 2 * (1 - t) * t * cx + t * t * x1,
+                    (1 - t) ** 2 * y0 + 2 * (1 - t) * t * cy + t * t * y1, colour)
+
+    def svg(self, attrs=""):
+        rows = {}
+        for (i, j), c in self.cells.items():
+            rows.setdefault((j, c), []).append(i)
+        paths = {}
+        for (j, c), xs in rows.items():
+            xs.sort()
+            run = [xs[0], xs[0]]
+            for x in xs[1:] + [None]:
+                if x is not None and x == run[1] + 1:
+                    run[1] = x
+                    continue
+                paths.setdefault(c, []).append(f"M{run[0] * PX} {j * PX}h{(run[1] - run[0] + 1) * PX}v{PX}h{-(run[1] - run[0] + 1) * PX}z")
+                if x is not None:
+                    run = [x, x]
+        body = "".join(f'<path fill="{c}" d="{"".join(d)}"/>' for c, d in paths.items())
+        return f"<g{attrs}>{body}</g>" if body else ""
+
+
+def clump(sp, x0, ground, h, kind, key, th):
+    """One week's crops, drawn into the sprite: three stalks and the head of the crop of its month."""
+    gj = math.floor(ground / PX)  # the first row of soil
+    if h <= 0:  # a week with none: bare soil with a sprout or two
         for i in range(2):
-            x = x0 + PITCH * (0.3 + 0.4 * i)
-            add(th["young"], f"M{x:.1f} {ground:.1f}l-1 -2.5M{x:.1f} {ground:.1f}l1 -3")
-        return out
-    n = 4
-    for i in range(n):
-        x = x0 + PITCH * (0.14 + 0.72 * i / (n - 1)) + (jitter(key, i) - 0.5) * 2
+            if jitter(key, i) > 0.35:
+                sp.at(x0 + PITCH * (0.25 + 0.5 * i), ground - 1, th["young"])
+        return
+    for i in range(3):
+        x = x0 + PITCH * (0.18 + 0.32 * i) + (jitter(key, i) - 0.5) * 2
         sh = h * (0.72 + 0.28 * jitter(key, i + 10))
-        lean = (jitter(key, i + 20) - 0.5) * 5
+        lean = (jitter(key, i + 20) - 0.5) * 6
         tx, ty = x + lean, ground - sh
-        if kind == "paddy":  # rice in the monsoon: a fan of blades, no ear yet
-            for b in (-1, 0, 1):
-                bx = tx + b * 3.2
-                add(th["paddy"], f"M{x:.1f} {ground:.1f}Q{x + b * 1.2:.1f} {ground - sh * 0.6:.1f} {bx:.1f} {ty + abs(b) * sh * 0.18:.1f}")
+        ti, tj = math.floor(tx / PX), math.floor(ty / PX)
+        if kind == "paddy":  # rice in the monsoon: a fan of blades
+            for b in (-1, 1):
+                sp.curve(x, ground - 1, x + b * 1.5, ground - sh * 0.6, tx + b * 4, ty + sh * 0.2, th["paddy"])
+            sp.curve(x, ground - 1, x, ground - sh * 0.5, tx, ty, th["paddy"])
             continue
         stem = th["straw"] if kind in ("ripe", "rice") else th["stem"]
-        add(stem, f"M{x:.1f} {ground:.1f}Q{x + lean * 0.2:.1f} {ground - sh * 0.5:.1f} {tx:.1f} {ty:.1f}")
-        if sh > 14:  # a leaf off the stalk
+        sp.curve(x, ground - 1, x + lean * 0.2, ground - sh * 0.5, tx, ty, stem)
+        if sh > 18:  # a leaf
             side = 1 if jitter(key, i + 30) > 0.5 else -1
-            ly = ground - sh * 0.35
-            add(stem, f"M{x + lean * 0.1:.1f} {ly:.1f}q{side * 3:.1f} -3 {side * 6:.1f} -{sh * 0.18:.1f}")
-        if kind in ("wheat", "ripe"):  # an ear: spikelets either side of the top, awns on the ripe ones
-            colour = th["young"] if kind == "wheat" else th["ripe"]
-            for k in range(5):
-                yk = ty + 1.2 + k * 2.1
-                add(colour, f"M{tx:.1f} {yk:.1f}l-1.7 -2M{tx:.1f} {yk:.1f}l1.7 -2")
-            add(colour, f"M{tx:.1f} {ty:.1f}v-2.5")
-            if kind == "ripe":
-                add(colour, f"M{tx - 1.5:.1f} {ty + 1:.1f}l-1.5 -6M{tx + 1.5:.1f} {ty + 1:.1f}l1.5 -6")
-        elif kind == "mustard":  # sarson: a head of small yellow flowers
-            for k in range(5):
-                a = k * 1.26 + jitter(key, i + 40) * 6
-                add(th["mustard"] + "|fill", circle(tx + math.cos(a) * 2.4, ty + math.sin(a) * 2.2, 1.45))
-        elif kind == "rice":  # a ripe panicle, heavy, bending over
+            lj = math.floor((ground - sh * 0.4) / PX)
+            li = math.floor((x + lean * 0.15) / PX)
+            sp.put(li + side, lj - 1, stem)
+            sp.put(li + 2 * side, lj - 2, stem)
+        if kind in ("wheat", "ripe"):  # an ear: a column of grains with grains either side
+            c = th["young"] if kind == "wheat" else th["ripe"]
+            for k in range(4):
+                sp.put(ti, tj + k, c)
+                sp.put(ti + (-1 if k % 2 else 1), tj + k, c)
+            if kind == "ripe":  # awns
+                sp.put(ti - 1, tj - 1, c)
+                sp.put(ti + 1, tj - 1, c)
+        elif kind == "mustard":  # sarson: a small cross of yellow flowers
+            c = th["mustard"]
+            for di, dj in ((0, 0), (-1, 0), (1, 0), (0, -1), (0, 1)):
+                sp.put(ti + di, tj + dj, c)
+        elif kind == "rice":  # a ripe panicle hanging over
             d = 1 if lean >= 0 else -1
-            for k in range(5):
-                add(th["rice"] + "|fill", circle(tx + d * (1.4 + k * 1.3), ty + 1 + k * k * 0.35, 0.95))
-    return out
+            for k, (di, dj) in enumerate(((1, 0), (2, 1), (2, 2), (3, 3))):
+                sp.put(ti + d * di, tj + dj, th["rice"])
+    del gj
 
 
-def kite(x, y, ang, th, cls=""):
-    """A patang: a diamond of paper in two colours on a bamboo spine, the bow (kamaan) across its top half, and
-    a little paper tail."""
-    c = f' class="{cls}"' if cls else ""
-    a, t, b = 12.5, 14, 15
-    return (
-        f'<g{c} transform="translate({x:.1f} {y:.1f}) rotate({ang}) scale(1.3)">'
-        f'<path d="M0 {-t}L{-a} 0L0 {b}z" fill="{th["kite"]}"/>'
-        f'<path d="M0 {-t}L{a} 0L0 {b}z" fill="{th["kite2"]}"/>'
-        f'<path d="M0 {b - 1}l-4 6h8z" fill="{th["kite"]}"/>'
-        f'<path d="M0 {-t}V{b}M{-a} 0Q0 {-t * 0.75:.1f} {a} 0" fill="none" stroke="{th["spar"]}" stroke-width=".9"/>'
-        "</g>"
-    )
+def kite_sprite(sp, ci, cj, th, lying=False):
+    """A patang around pixel (ci, cj): a diamond, half crimson and half gold, with its spine, bow and tail."""
+    a, t, b = 6, 7, 7
+    for di in range(-a, a + 1):
+        for dj in range(-t, b + 1):
+            u, v = (dj, di) if lying else (di, dj)
+            reach = t if v < 0 else b
+            if abs(u) / (a + 0.5) + abs(v) / (reach + 0.5) <= 1:
+                sp.put(ci + di, cj + dj, th["kite"] if u < 0 else th["kite2"])
+    for k in range(-t, b + 1):  # the spine
+        sp.put(ci + (k if lying else 0), cj + (0 if lying else k), th["spar"])
+    for k in range(-a + 1, a):  # the bow, arched over the top half
+        off = -t // 2 + (abs(k) * abs(k)) // 8
+        sp.put(ci + (off if lying else k), cj + (k if lying else off), th["spar"])
+    for dj, w in ((b + 1, 0), (b + 2, 1)):  # the tail
+        for di in range(-w, w + 1):
+            sp.put(ci + (dj if lying else di), cj + (di if lying else dj), th["kite"])
 
 
-def charkhi(x, ground, th):
+def charkhi_sprite(sp, ci, gj, th):
     """The spool the string is wound on, standing in the soil at today."""
-    return (f'<g transform="translate({x:.1f} {ground:.1f})">'
-            f'<path d="M-4.5 0v-11M4.5 0v-11" stroke="{th["spar"]}" stroke-width="1.3" stroke-linecap="round"/>'
-            f'<rect x="-4" y="-9" width="8" height="6" rx="2" fill="{th["spool"]}"/>'
-            f'<path d="M-4 -7.5h8M-4 -5.5h8" stroke="{th["string"]}" stroke-width=".5"/></g>')
+    for k in range(1, 5):
+        sp.put(ci - 2, gj - k, th["spar"])
+        sp.put(ci + 2, gj - k, th["spar"])
+    for di in (-1, 0, 1):
+        for dj in (2, 3):
+            sp.put(ci + di, gj - dj, th["spool"])
+
+
+def moon_sprite(sp, ci, cj, th):
+    for di in range(-4, 5):
+        for dj in range(-4, 5):
+            if di * di + dj * dj <= 17 and (di - 2) ** 2 + (dj + 1) ** 2 > 12:
+                sp.put(ci + di, cj + dj, th["moon"])
 
 
 def render(cal, days, part, theme_name):
@@ -232,51 +282,60 @@ def render(cal, days, part, theme_name):
         y += lead
         head.append(text(ln, "sans", size, 0, y, th["muted"]))
 
-    # the field, a clump a week, each the crop of its month
-    ground = y + 30 + CROP_H
+    # the field, a clump a week, each the crop of its month, in pixels
+    ground = math.floor((y + 30 + CROP_H) / PX) * PX
+    gj = ground // PX
     lv = week_levels(weeks)
     groups = []
     for wi, w in enumerate(weeks):
         mid = w["contributionDays"][len(w["contributionDays"]) // 2]["date"]
         h = 10 + (CROP_H - 10) * lv[wi] if lv[wi] else 0
-        parts = clump(wi * PITCH, ground, h, season(date.fromisoformat(mid)), mid, th)
-        body = ""
-        for key, ds in parts.items():
-            colour, _, fill = key.partition("|")
-            if fill:
-                body += f'<path fill="{colour}" d="{"".join(ds)}"/>'
-            else:
-                body += f'<path fill="none" stroke="{colour}" stroke-width="1.15" stroke-linecap="round" d="{"".join(ds)}"/>'
-        cls = "" if night else f' class="g" style="animation-delay:{wi * 0.03:.2f}s"'
-        groups.append(f"<g{cls}>{body}</g>")
+        sp = Sprite()
+        clump(sp, wi * PITCH, ground, h, season(date.fromisoformat(mid)), mid, th)
+        groups.append(sp.svg("" if night else f' class="g" style="animation-delay:{wi * 0.03:.2f}s"'))
 
-    # the soil under it, ploughed in furrows
-    furrows = "".join(f"M{x:.1f} {ground + 3.2:.1f}h5" for x in [i * 9.0 + (i % 2) * 3 for i in range(int(W / 9))])
-    soil = (f'<rect x="0" y="{ground:.1f}" width="{W}" height="5" rx="1" fill="{th["soil"]}"/>'
-            f'<path d="{furrows}" stroke="{th["furrow"]}" stroke-width=".8"/>')
+    # the soil: two rows of pixels, the top one ploughed in furrows
+    soil = Sprite()
+    for i in range(W // PX):
+        soil.put(i, gj, th["furrow"] if i % 4 == 1 else th["soil"])
+        soil.put(i, gj + 1, th["soil"])
 
     # the kite: its string runs from the spool at today up into the sky; at night it is reeled in and lies in
     # the field under the moon
-    cx = len(weeks) * PITCH + 12
-    spool = charkhi(cx, ground, th)
+    ci = math.floor((len(weeks) * PITCH + 12) / PX)
+    rig = Sprite()
+    charkhi_sprite(rig, ci, gj, th)
+    sky, line = "", ""
     if night:
-        mx, my = W - 34, ground - CROP_H - 26
-        sky = f'<path d="M{mx:.1f} {my - 9:.1f}a12 12 0 1 0 0 24a15 15 0 0 1 0 -24z" fill="{th["moon"]}"/>'
-        string = f"M{cx:.1f} {ground - 8:.1f}c6 -3 12 2 18 -2"
-        flier = kite(cx + 34, ground - 9, 78, th)
+        moon = Sprite()
+        moon_sprite(moon, (W - 30) // PX, (ground - CROP_H - 26) // PX, th)
+        sky = moon.svg()
+        kite_sprite(rig, ci + 9, gj - 5, th, lying=True)
+        for k in range(1, 4):
+            rig.put(ci + 1 + k, gj - 3 + (k % 2), th["string"])
     else:
-        kx, ky, ang = W - 150, ground - CROP_H - 44, 16
-        # the knot where the string is tied, on the spine just below the bow
-        a = math.radians(ang)
-        lx, ly = 0, 4 * 1.3
-        bx, by = kx + lx * math.cos(a) - ly * math.sin(a), ky + lx * math.sin(a) + ly * math.cos(a)
-        sky = ""
-        string = f"M{cx:.1f} {ground - 8:.1f}Q{cx - 18:.1f} {by + 12:.1f} {bx:.1f} {by:.1f}"
-        flier = (f'<g class="fly" style="transform-origin:{bx:.1f}px {by:.1f}px">'
-                 f'{kite(kx, ky, ang, th)}</g>')
-    line = (f'<path class="str" d="{string}" fill="none" stroke="{th["string"]}" stroke-width=".8" '
-            f'pathLength="1"/>')
-    rig = line + spool + flier
+        ki, kj = (W - 150) // PX, (ground - CROP_H - 44) // PX
+        kite_sprite(rig, ki, kj, th)
+        # the string, paid out a few pixels at a time from the spool to the kite's knot
+        x0, y0, x1, y1 = ci * PX + 1, ground - 3 * PX, ki * PX + 1, (kj + 1) * PX
+        cells, seen = [], set()
+        steps = int(math.hypot(x1 - x0, y1 - y0) / PX * 2)
+        for k in range(steps + 1):
+            t = k / steps
+            cx, cy = x0 - 18, y1 + 30
+            px = (1 - t) ** 2 * x0 + 2 * (1 - t) * t * cx + t * t * x1
+            py = (1 - t) ** 2 * y0 + 2 * (1 - t) * t * cy + t * t * y1
+            c = (math.floor(px / PX), math.floor(py / PX))
+            if c not in seen:
+                seen.add(c)
+                cells.append(c)
+        chunk = max(1, len(cells) // 10)
+        for n in range(0, len(cells), chunk):
+            seg = Sprite()
+            for c in cells[n:n + chunk]:
+                seg.put(*c, th["string"])
+            line += seg.svg(f' class="st" style="animation-delay:{1.4 + 0.07 * n / chunk:.2f}s"')
+    flier = rig.svg("" if night else ' class="fly"')
 
     # the signature and the words beside it
     sig = KIT["signature"]
@@ -294,23 +353,21 @@ def render(cal, days, part, theme_name):
              text(part, "mono", 13, text_width(lead_in, "mono", 13), ty + 24, th["ink"])]
     height = math.ceil(max(sy + sig_h, ty + 24) + 12)
 
-    style = "<style>" + ("" if night else
+    style = "<style>.px{shape-rendering:crispEdges}" + ("" if night else
+        # the crops grow in a few pixel steps, the string pays out, then the kite is up; all still by ~2.5 s
         ".g{transform-box:fill-box;transform-origin:50% 100%;transform:scaleY(0);"
-        "animation:gr .7s cubic-bezier(.2,.8,.3,1) forwards}@keyframes gr{to{transform:scaleY(1)}}"
-        ".str{stroke-dasharray:1;stroke-dashoffset:1;animation:dr 1.1s ease-out 1.4s forwards}"
-        "@keyframes dr{to{stroke-dashoffset:0}}"
-        ".fly{transform-box:view-box;opacity:0;"
-        "animation:show .4s ease-out 2.2s forwards,tug 2.6s ease-in-out 2.4s both}"
-        "@keyframes show{to{opacity:1}}"
-        "@keyframes tug{0%,100%{rotate:0deg}35%{rotate:2.5deg}70%{rotate:-1.5deg}}"
-        "@media (prefers-reduced-motion:reduce){.g,.fly,.str{animation:none;transform:none;"
-        "rotate:none;opacity:1;stroke-dashoffset:0}}") + "</style>"
+        "animation:gr .6s steps(5,end) forwards}@keyframes gr{to{transform:scaleY(1)}}"
+        ".st,.fly{opacity:0;animation:on .01s linear forwards}"
+        ".fly{animation-delay:2.15s}@keyframes on{to{opacity:1}}"
+        "@media (prefers-reduced-motion:reduce){.g,.st,.fly{animation:none;transform:none;opacity:1}}") + "</style>"
 
     return (
         f'<svg xmlns="http://www.w3.org/2000/svg" width="{W}" height="{height}" viewBox="0 0 {W} {height}" '
         f'role="img" aria-label="{NAME}. {HELLO} {TAGLINE} {SITE}">{style}'
         f'<rect width="{W}" height="{height}" fill="{th["page"]}"/>'
-        + "".join(head) + sky + "".join(groups) + soil + rig + signed + "".join(words)
+        + "".join(head)
+        + f'<g class="px">{sky}{"".join(groups)}{soil.svg()}{line}{flier}</g>'
+        + signed + "".join(words)
         + "</svg>"
     )
 

@@ -10,9 +10,11 @@ My GitHub contribution calendar as a Punjabi field through the year, redrawn eve
   and January, wheat green in February and March and ripe in April and May, rice paddy green through the monsoon
   (June to August) and golden from September to November.
 - **The kite.** A patang flies from a charkhi (the spool) standing in the soil at today. By day the crops grow in
-  week by week, the string pays out to the kite, and the kite sways a little on its knot; it is all still within about four
+  week by week, the string pays out a few pixels at a time, and the kite appears on its end; it is all still within about four
   seconds. At night in Copenhagen (23:00 to 06:00) nothing moves: the kite is reeled in and lies in the field under
   the moon. With reduced motion asked for, the picture is still.
+- **Pixels.** The crops, soil, kite, spool and moon are pixel art on a 3-unit grid (`PX`), drawn as merged
+  runs with crisp edges.
 - **Text** is drawn as glyph outlines of IBM Plex Sans and Mono (OFL, in `fonts/`), and the signature from the
   outline in `trace.svg`, so no font loads. `make_kit.py` writes both to `kit.json`.
 - **The whole picture** links to raulmalik.com.
