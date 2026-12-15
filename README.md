@@ -1,14 +1,8 @@
-## Hey, I'm Raul.
+<!-- The picture is my contribution graph worked as phulkari, redrawn every hour; how it works: hero/README.md -->
+<a href="https://raulmalik.com"><picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/RaulMalik/RaulMalik/output/phulkari-dark.svg">
+  <source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/RaulMalik/RaulMalik/output/phulkari-light.svg">
+  <img alt="Raul Malik. Hi, I’m Raul. I build fast, dependable systems from the metal up, stitch by stitch. raulmalik.com" src="https://raw.githubusercontent.com/RaulMalik/RaulMalik/output/phulkari-light.svg">
+</picture></a>
 
-I build data/ML projects, web apps, blockchain & cryptography systems, and occasionally play with Swift.
-
-I care about solid architecture, readable code, and not shipping fragile systems.  
-Most of what’s here is small tools, experiments, and prototypes around privacy, security, and getting ideas into production.
-
-🔗 Check out more of my work at my [portfolio site](https://raulmalik.com).
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="trace-white.svg">
-  <source media="(prefers-color-scheme: light)" srcset="trace.svg">
-  <img alt="Raul's signature" src="trace.svg" width="300">
-</picture>
+<sub>The stitches are my contribution graph worked as phulkari, the silk embroidery of Punjab: a diamond for each day, fuller and brighter the busier the day. The same thread sews my signature and runs up to the needle, waiting where tomorrow’s stitch goes. When it is night in Copenhagen, the needle is put down.</sub>

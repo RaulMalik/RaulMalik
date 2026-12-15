@@ -1,0 +1,63 @@
+# Draws the README's picture every hour: my contribution calendar as phulkari, with the needle at today and
+# Copenhagen's part of the day. It fetches the calendar with the workflow's own token, draws it with
+# hero/render.py (standard library only), and puts the pictures on the output branch, which README.md reads,
+# when they changed. If the calendar does not come or does not add up, nothing is published.
+name: phulkari
+
+on:
+  schedule:
+    - cron: "17 * * * *"
+  push:
+    branches: [main]
+    paths: ["hero/**", ".github/workflows/phulkari.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: phulkari
+  cancel-in-progress: false
+
+jobs:
+  draw:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Test the renderer
+        run: cd hero && python3 -m unittest -q test_render
+
+      - name: Fetch the contribution calendar
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          for try in 1 2 3 4; do
+            timeout 60 gh api graphql -f login="$GITHUB_REPOSITORY_OWNER" -F query=@hero/calendar.graphql \
+              > "$RUNNER_TEMP/calendar.json" && exit 0
+            echo "the calendar did not come (try $try of 4)"
+            [ "$try" = 4 ] || sleep $((20 * try))
+          done
+          exit 1
+
+      - name: Draw and publish to the output branch
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/out"
+          part=$(python3 hero/render.py "$RUNNER_TEMP/calendar.json" auto "$out")
+          prev=""
+          if git fetch -q --depth=1 origin output 2>/dev/null; then prev=$(git rev-parse 'FETCH_HEAD^{tree}'); fi
+          git checkout -q --orphan publish
+          git read-tree --empty
+          git --work-tree="$out" add -A
+          tree=$(git write-tree)
+          if [ "$tree" = "$prev" ]; then echo "Copenhagen, $part: unchanged"; exit 0; fi
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+            commit -q -m "phulkari: $part in Copenhagen"
+          for try in 1 2 3; do
+            git push -q -f origin HEAD:output && echo "Copenhagen, $part: published" && exit 0
+            [ "$try" = 3 ] || sleep 20
+          done
+          exit 1
