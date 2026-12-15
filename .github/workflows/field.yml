@@ -1,22 +1,22 @@
-# Draws the README's picture every hour: my contribution calendar as phulkari, with the needle at today and
-# Copenhagen's part of the day. It fetches the calendar with the workflow's own token, draws it with
+# Draws the README's picture every hour: my contribution calendar as a Punjabi field, with a kite flying from today
+# and Copenhagen's part of the day. It fetches the calendar with the workflow's own token, draws it with
 # hero/render.py (standard library only), and puts the pictures on the output branch, which README.md reads,
 # when they changed. If the calendar does not come or does not add up, nothing is published.
-name: phulkari
+name: field
 
 on:
   schedule:
     - cron: "17 * * * *"
   push:
     branches: [main]
-    paths: ["hero/**", ".github/workflows/phulkari.yml"]
+    paths: ["hero/**", ".github/workflows/field.yml"]
   workflow_dispatch:
 
 permissions:
   contents: write
 
 concurrency:
-  group: phulkari
+  group: field
   cancel-in-progress: false
 
 jobs:
@@ -55,7 +55,7 @@ jobs:
           tree=$(git write-tree)
           if [ "$tree" = "$prev" ]; then echo "Copenhagen, $part: unchanged"; exit 0; fi
           git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
-            commit -q -m "phulkari: $part in Copenhagen"
+            commit -q -m "field: $part in Copenhagen"
           for try in 1 2 3; do
             git push -q -f origin HEAD:output && echo "Copenhagen, $part: published" && exit 0
             [ "$try" = 3 ] || sleep 20

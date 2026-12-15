@@ -21,10 +21,18 @@ class Render(unittest.TestCase):
         f.write_text(json.dumps(data))
         return f
 
-    def test_levels(self):
-        _, days = render.load(self.write(calendar([0, 1, 3, 10, 40, 40, 40] * 2)))
-        lv = render.levels(days)
-        self.assertEqual([lv[d["date"]] for d in days[:5]], [0, 1, 2, 3, 4])
+    def test_week_levels(self):
+        cal, _ = render.load(self.write(calendar([0] * 7 + [1] * 7 + [4] * 7)))
+        lv = render.week_levels(cal["weeks"])
+        self.assertEqual(lv[0], 0.0)
+        self.assertEqual(lv[2], 1.0)
+        self.assertAlmostEqual(lv[1], 0.5)
+
+    def test_seasons(self):
+        self.assertEqual(render.season(date(2026, 1, 5)), "mustard")
+        self.assertEqual(render.season(date(2026, 4, 14)), "ripe")
+        self.assertEqual(render.season(date(2026, 7, 1)), "paddy")
+        self.assertEqual(render.season(date(2026, 10, 1)), "rice")
 
     def test_total_must_add_up(self):
         data = calendar([1, 2, 3])
@@ -42,7 +50,6 @@ class Render(unittest.TestCase):
         day, night = render.render(cal, days, "morning", "dark"), render.render(cal, days, "night", "dark")
         self.assertIn("animation", day)
         self.assertNotIn("animation", night)
-        self.assertNotIn("animateTransform", night)
 
 
 if __name__ == "__main__":

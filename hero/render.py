@@ -1,16 +1,17 @@
-"""Draws the README's picture: my GitHub contribution calendar as a piece of phulkari, the darned silk
-embroidery of Punjab, with a needle parked at today.
+"""Draws the README's picture: my GitHub contribution calendar as a Punjabi field through the year, a clump of
+crops a week, with a kite flying from today.
 
     python hero/render.py calendar.json [auto|morning|afternoon|evening|night] out/
 
-Writes out/phulkari-light.svg and out/phulkari-dark.svg and prints the part of the day it drew. The standard
-library only, so the workflow installs nothing. The text is drawn from glyph outlines in kit.json (IBM Plex,
-OFL), so the pictures load no font.
+Writes out/punjab-light.svg and out/punjab-dark.svg and prints the part of the day it drew. The standard library
+only, so the workflow installs nothing. The text is drawn from glyph outlines in kit.json (IBM Plex, OFL), so the
+pictures load no font.
 """
+import hashlib
 import json
 import math
 import sys
-from datetime import datetime
+from datetime import date, datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -20,28 +21,31 @@ TZ = ZoneInfo("Europe/Copenhagen")
 
 NAME = "Raul Malik"
 HELLO = "Hi, I’m Raul."
-TAGLINE = "I build fast, dependable systems from the metal up, stitch by stitch."
+TAGLINE = "I build fast, dependable systems from the metal up, season by season."
 PLACE = "Copenhagen"
 
 W = 846  # the README column at its widest
-PITCH = 14.6  # one day's square
+PITCH = 14.6  # one week's strip of field
+CROP_H = 92  # the tallest clump, for the busiest weeks
 SITE = "raulmalik.com"
-SIG_W = 214  # the sewn signature's width
+SIG_W = 214
 
 THEMES = {
     "light": {
-        "page": "#ffffff", "ink": "#1f2328", "muted": "#59636e", "trace": "#d5dae0",
-        # on white the quiet days are pale silk and the busiest are madder red with a gold heart
-        "silk": ["#f0cd88", "#f2a636", "#e5791a", "#a8282a"], "accent": "#f5bd2f",
-        "thread": "#8e2a22", "needle": "#c9ced5", "needle_edge": "#6e747c",
+        "page": "#ffffff", "ink": "#1f2328", "muted": "#59636e",
+        "stem": "#5d8a2f", "young": "#86b244", "ripe": "#d4a017", "straw": "#c39a3c",
+        "mustard": "#f0c419", "paddy": "#4d9a3b", "rice": "#c9962c",
+        "soil": "#8b5e3c", "furrow": "#b8906c", "moon": "#c9cdd3",
+        "kite": "#c8283f", "kite2": "#f2b705", "spar": "#6b3a1e", "string": "#8a8f97", "spool": "#9a6a3c",
     },
     "dark": {
-        "page": "#0d1117", "ink": "#f0f6fc", "muted": "#9198a1", "trace": "#2a313c",
-        "silk": ["#cfc3a4", "#e8891a", "#eeb12c", "#ffd25a"], "accent": "#e0559a",
-        "thread": "#eeb12c", "needle": "#c3c8d0", "needle_edge": "#5d636c",
+        "page": "#0d1117", "ink": "#f0f6fc", "muted": "#9198a1",
+        "stem": "#6aa53c", "young": "#94c150", "ripe": "#e6b532", "straw": "#cfa448",
+        "mustard": "#ffd31f", "paddy": "#5cb04a", "rice": "#d9a73a",
+        "soil": "#6e4a30", "furrow": "#8f6a4c", "moon": "#f1e7c4",
+        "kite": "#e0405a", "kite2": "#ffc81a", "spar": "#4a2a14", "string": "#8b929b", "spool": "#b07c46",
     },
 }
-
 
 def part_of_day(now):
     h = now.hour
@@ -103,55 +107,117 @@ def load(path):
     return cal, days
 
 
-def levels(days):
-    """0 for a bare day, else 1 to 4 on a log scale against the busy end of the year (its 97th percentile),
-    so one huge day does not leave the rest of the year pale."""
-    counts = sorted(d["contributionCount"] for d in days if d["contributionCount"])
-    if not counts:
-        return {}
-    top = max(counts[min(len(counts) - 1, int(0.97 * len(counts)))], 2)
+def week_levels(weeks):
+    """Each week's height, from 0 to 1: the square root of its contributions against the busy end of the year (the
+    97th percentile of weeks with any), so one huge week does not flatten the rest."""
+    totals = [sum(d["contributionCount"] for d in w["contributionDays"]) for w in weeks]
+    busy = sorted(t for t in totals if t)
+    if not busy:
+        return [0.0] * len(totals)
+    top = busy[min(len(busy) - 1, int(0.97 * len(busy)))]
+    return [math.sqrt(min(t, top) / top) if t else 0.0 for t in totals]
+
+
+def season(day):
+    """What grows in a Punjabi field in that month: mustard (sarson) in the winter, wheat (the rabi crop) green
+    into spring and ripe by Vaisakhi in April, then rice (the kharif crop) green through the monsoon and golden at
+    harvest."""
+    m = day.month
+    if m in (12, 1):
+        return "mustard"
+    if m in (2, 3):
+        return "wheat"
+    if m in (4, 5):
+        return "ripe"
+    if m in (6, 7, 8):
+        return "paddy"
+    return "rice"
+
+
+def jitter(key, i):
+    """A number in [0, 1) fixed by the week's date, so a clump keeps its shape as the year moves on."""
+    return hashlib.sha256(f"{key}/{i}".encode()).digest()[0] / 256
+
+
+def circle(cx, cy, r):
+    return f"M{cx - r:.1f} {cy:.1f}a{r} {r} 0 1 0 {2 * r} 0a{r} {r} 0 1 0 {-2 * r} 0"
+
+
+def clump(x0, ground, h, kind, key, th):
+    """One week's crops as a few paths, keyed by colour."""
     out = {}
-    for d in days:
-        c = d["contributionCount"]
-        if not c:
-            out[d["date"]] = 0
+
+    def add(colour, d):
+        out.setdefault(colour, []).append(d)
+
+    if h <= 0:  # a week with none: bare soil with a few sprouts just showing
+        for i in range(2):
+            x = x0 + PITCH * (0.3 + 0.4 * i)
+            add(th["young"], f"M{x:.1f} {ground:.1f}l-1 -2.5M{x:.1f} {ground:.1f}l1 -3")
+        return out
+    n = 4
+    for i in range(n):
+        x = x0 + PITCH * (0.14 + 0.72 * i / (n - 1)) + (jitter(key, i) - 0.5) * 2
+        sh = h * (0.72 + 0.28 * jitter(key, i + 10))
+        lean = (jitter(key, i + 20) - 0.5) * 5
+        tx, ty = x + lean, ground - sh
+        if kind == "paddy":  # rice in the monsoon: a fan of blades, no ear yet
+            for b in (-1, 0, 1):
+                bx = tx + b * 3.2
+                add(th["paddy"], f"M{x:.1f} {ground:.1f}Q{x + b * 1.2:.1f} {ground - sh * 0.6:.1f} {bx:.1f} {ty + abs(b) * sh * 0.18:.1f}")
             continue
-        s = math.log(c) / math.log(top)
-        out[d["date"]] = 1 if s < 0.2 else 2 if s < 0.45 else 3 if s < 0.7 else 4
+        stem = th["straw"] if kind in ("ripe", "rice") else th["stem"]
+        add(stem, f"M{x:.1f} {ground:.1f}Q{x + lean * 0.2:.1f} {ground - sh * 0.5:.1f} {tx:.1f} {ty:.1f}")
+        if sh > 14:  # a leaf off the stalk
+            side = 1 if jitter(key, i + 30) > 0.5 else -1
+            ly = ground - sh * 0.35
+            add(stem, f"M{x + lean * 0.1:.1f} {ly:.1f}q{side * 3:.1f} -3 {side * 6:.1f} -{sh * 0.18:.1f}")
+        if kind in ("wheat", "ripe"):  # an ear: spikelets either side of the top, awns on the ripe ones
+            colour = th["young"] if kind == "wheat" else th["ripe"]
+            for k in range(5):
+                yk = ty + 1.2 + k * 2.1
+                add(colour, f"M{tx:.1f} {yk:.1f}l-1.7 -2M{tx:.1f} {yk:.1f}l1.7 -2")
+            add(colour, f"M{tx:.1f} {ty:.1f}v-2.5")
+            if kind == "ripe":
+                add(colour, f"M{tx - 1.5:.1f} {ty + 1:.1f}l-1.5 -6M{tx + 1.5:.1f} {ty + 1:.1f}l1.5 -6")
+        elif kind == "mustard":  # sarson: a head of small yellow flowers
+            for k in range(5):
+                a = k * 1.26 + jitter(key, i + 40) * 6
+                add(th["mustard"] + "|fill", circle(tx + math.cos(a) * 2.4, ty + math.sin(a) * 2.2, 1.45))
+        elif kind == "rice":  # a ripe panicle, heavy, bending over
+            d = 1 if lean >= 0 else -1
+            for k in range(5):
+                add(th["rice"] + "|fill", circle(tx + d * (1.4 + k * 1.3), ty + 1 + k * k * 0.35, 0.95))
     return out
 
 
-# --- the cloth --------------------------------------------------------------------------------------------------
-
-
-def diamond(cx, cy, r, vertical, gap=1.5):
-    """Darning stitches filling a diamond: parallel floats, as phulkari is worked from the back of the cloth.
-    Neighbouring squares turn their stitches, so the same silk catches the light two ways."""
-    out, t = [], -r + gap / 2
-    while t < r:
-        half = r - abs(t) - 0.35
-        if half > 0.45:
-            if vertical:
-                out.append(f"M{cx + t:.1f} {cy - half:.1f}v{2 * half:.1f}")
-            else:
-                out.append(f"M{cx - half:.1f} {cy + t:.1f}h{2 * half:.1f}")
-        t += gap
-    return "".join(out)
-
-
-def needle(x, y, ang, th, cls=""):
+def kite(x, y, ang, th, cls=""):
+    """A patang: a diamond of paper in two colours on a bamboo spine, the bow (kamaan) across its top half, and
+    a little paper tail."""
     c = f' class="{cls}"' if cls else ""
-    return (f'<g{c} transform="translate({x:.1f} {y:.1f}) rotate({ang})">'
-            f'<path d="M0 0L34 -1.3Q36 0 34 1.3Z" fill="{th["needle"]}" stroke="{th["needle_edge"]}" '
-            f'stroke-width=".5"/><path d="M28.5 -.35h4" stroke="{th["needle_edge"]}" stroke-width=".7"/></g>')
+    a, t, b = 12.5, 14, 15
+    return (
+        f'<g{c} transform="translate({x:.1f} {y:.1f}) rotate({ang}) scale(1.3)">'
+        f'<path d="M0 {-t}L{-a} 0L0 {b}z" fill="{th["kite"]}"/>'
+        f'<path d="M0 {-t}L{a} 0L0 {b}z" fill="{th["kite2"]}"/>'
+        f'<path d="M0 {b - 1}l-4 6h8z" fill="{th["kite"]}"/>'
+        f'<path d="M0 {-t}V{b}M{-a} 0Q0 {-t * 0.75:.1f} {a} 0" fill="none" stroke="{th["spar"]}" stroke-width=".9"/>'
+        "</g>"
+    )
+
+
+def charkhi(x, ground, th):
+    """The spool the string is wound on, standing in the soil at today."""
+    return (f'<g transform="translate({x:.1f} {ground:.1f})">'
+            f'<path d="M-4.5 0v-11M4.5 0v-11" stroke="{th["spar"]}" stroke-width="1.3" stroke-linecap="round"/>'
+            f'<rect x="-4" y="-9" width="8" height="6" rx="2" fill="{th["spool"]}"/>'
+            f'<path d="M-4 -7.5h8M-4 -5.5h8" stroke="{th["string"]}" stroke-width=".5"/></g>')
 
 
 def render(cal, days, part, theme_name):
     th = THEMES[theme_name]
-    lv = levels(days)
     night = part == "night"
     weeks = cal["weeks"]
-    n_weeks = len(weeks)
 
     # the words, as the picture's own first lines
     y = 34
@@ -166,136 +232,80 @@ def render(cal, days, part, theme_name):
         y += lead
         head.append(text(ln, "sans", size, 0, y, th["muted"]))
 
-    # the year, stitched straight onto the page
-    gy = y + 34
-    grid_h = 7 * PITCH
-
-    def centre(wi, wd):
-        return wi * PITCH + PITCH / 2, gy + wd * PITCH + PITCH / 2
-
-    radii = {1: 0.34, 2: 0.42, 3: 0.5, 4: 0.5}
-    traced, paths, delay = [], [], 0.0
-    weights = [0.25 + sum(lv.get(d["date"], 0) for d in w["contributionDays"]) / 7 for w in weeks]
-    total = sum(weights)
+    # the field, a clump a week, each the crop of its month
+    ground = y + 30 + CROP_H
+    lv = week_levels(weeks)
+    groups = []
     for wi, w in enumerate(weeks):
-        per = {i: [] for i in range(4)}
-        accent = []
-        for d in w["contributionDays"]:
-            L = lv.get(d["date"], 0)
-            cx, cy = centre(wi, d["weekday"])
-            if not L:
-                r0 = 0.4 * PITCH
-                traced.append(f"M{cx:.1f} {cy - r0:.1f}l{r0:.1f} {r0:.1f}l{-r0:.1f} {r0:.1f}l{-r0:.1f} {-r0:.1f}z")
-                continue
-            vertical = (wi + d["weekday"]) % 2 == 1
-            per[L - 1].append(diamond(cx, cy, radii[L] * PITCH, vertical))
-            if L == 4:
-                accent.append(diamond(cx, cy, 0.2 * PITCH, not vertical, gap=1.5))
-        body = "".join(f'<path stroke="url(#silk{i})" d="{"".join(p)}"/>' for i, p in per.items() if p)
-        if accent:
-            body += f'<path stroke="{th["accent"]}" d="{"".join(accent)}"/>'
-        if body:
-            paths.append(f"<g>{body}</g>" if night else f'<g class="w" style="animation-delay:{delay:.2f}s">{body}</g>')
-        delay += 2.2 * weights[wi] / total
-    traced_p = (f'<path stroke="{th["trace"]}" stroke-width=".7" fill="none" stroke-dasharray="1.6 1.4" '
-                f'd="{"".join(traced)}"/>')
+        mid = w["contributionDays"][len(w["contributionDays"]) // 2]["date"]
+        h = 10 + (CROP_H - 10) * lv[wi] if lv[wi] else 0
+        parts = clump(wi * PITCH, ground, h, season(date.fromisoformat(mid)), mid, th)
+        body = ""
+        for key, ds in parts.items():
+            colour, _, fill = key.partition("|")
+            if fill:
+                body += f'<path fill="{colour}" d="{"".join(ds)}"/>'
+            else:
+                body += f'<path fill="none" stroke="{colour}" stroke-width="1.15" stroke-linecap="round" d="{"".join(ds)}"/>'
+        cls = "" if night else f' class="g" style="animation-delay:{wi * 0.03:.2f}s"'
+        groups.append(f"<g{cls}>{body}</g>")
 
-    # the ground under it: a row of darned triangles, as a phulkari's edge is finished
-    base = gy + grid_h + 9
-    tri, tri2 = [], []
-    step, tw, thh = 13.0, 12.0, 6.5
-    for i in range(int(W // step)):
-        x = i * step + (W - int(W // step) * step) / 2
-        k = 0.6
-        while k < tw:
-            h = thh * (1 - abs(k - tw / 2) / (tw / 2))
-            if h > 0.6:
-                (tri if i % 2 == 0 else tri2).append(f"M{x + k:.1f} {base:.1f}v{-h:.1f}")
-            k += 1.25
-    ground = (f'<path stroke="url(#silk1)" stroke-width="1" d="{"".join(tri)}"/>'
-              f'<path stroke="url(#silk2)" stroke-width="1" d="{"".join(tri2)}"/>')
+    # the soil under it, ploughed in furrows
+    furrows = "".join(f"M{x:.1f} {ground + 3.2:.1f}h5" for x in [i * 9.0 + (i % 2) * 3 for i in range(int(W / 9))])
+    soil = (f'<rect x="0" y="{ground:.1f}" width="{W}" height="5" rx="1" fill="{th["soil"]}"/>'
+            f'<path d="{furrows}" stroke="{th["furrow"]}" stroke-width=".8"/>')
 
-    # the signature, sewn in the same thread, and the words beside it
+    # the kite: its string runs from the spool at today up into the sky; at night it is reeled in and lies in
+    # the field under the moon
+    cx = len(weeks) * PITCH + 12
+    spool = charkhi(cx, ground, th)
+    if night:
+        mx, my = W - 34, ground - CROP_H - 26
+        sky = f'<path d="M{mx:.1f} {my - 9:.1f}a12 12 0 1 0 0 24a15 15 0 0 1 0 -24z" fill="{th["moon"]}"/>'
+        string = f"M{cx:.1f} {ground - 8:.1f}c6 -3 12 2 18 -2"
+        flier = kite(cx + 34, ground - 9, 78, th)
+    else:
+        kx, ky = W - 150, ground - CROP_H - 44
+        sky = ""
+        string = (f"M{cx:.1f} {ground - 8:.1f}Q{cx - 18:.1f} {ky + 30:.1f} {kx:.1f} {ky + 19:.1f}")
+        flier = f'<g class="fly">{kite(kx, ky, 16, th, "sway")}</g>'
+    line = (f'<path class="str" d="{string}" fill="none" stroke="{th["string"]}" stroke-width=".8" '
+            f'pathLength="1"/>')
+    rig = line + spool + flier
+
+    # the signature and the words beside it
     sig = KIT["signature"]
     bx0, by0, bx1, by1 = sig["box"]
     s = SIG_W / (bx1 - bx0)
     sig_h = (by1 - by0) * s
-    sx, sy = W - SIG_W - 34, base + 14
-
-    def on_sig(px, py):
-        return sx + (px - bx0) * s, sy + (py - by0) * s
-
-    sig_start, sig_stop = on_sig(*sig["start"]), on_sig(*sig["stop"])
-    sewn = (f'<g mask="url(#sewn)"><path transform="translate({sx - bx0 * s:.2f} {sy - by0 * s:.2f}) scale({s:.5f})" '
-            f'd="{sig["d"]}" fill="{th["thread"]}" fill-rule="evenodd" stroke="{th["thread"]}" stroke-width="1.1" '
-            f'stroke-dasharray="2.4 .9" vector-effect="non-scaling-stroke"/></g>')
-    mask = (f'<mask id="sewn" maskUnits="userSpaceOnUse" x="0" y="0" width="{W}" height="9999">'
-            f'<rect{"" if night else " class=\"sew\""} x="{sx - 6:.1f}" y="{sy - 6:.1f}" width="{SIG_W + 12}" '
-            f'height="{sig_h + 12:.1f}" fill="#fff"/></mask>')
-
-    ty = base + 34
+    sx, sy = W - SIG_W - 34, ground + 20
+    signed = (f'<path transform="translate({sx - bx0 * s:.2f} {sy - by0 * s:.2f}) scale({s:.5f})" d="{sig["d"]}" '
+              f'fill="{th["ink"]}" fill-rule="evenodd"/>')
+    ty = ground + 38
     start = datetime.fromisoformat(days[0]["date"]).strftime("%b %Y")
+    lead_in = f"since {start} · {PLACE}, "
     words = [text(SITE, "mono", 16, 0, ty, th["ink"]),
-             text(f"since {start} · {PLACE}, ", "mono", 13, 0, ty + 24, th["muted"]),
-             text(part, "mono", 13, text_width(f"since {start} · {PLACE}, ", "mono", 13), ty + 24, th["ink"])]
-
-    # one thread through it all: by day it runs from the signature up to the needle, parked where tomorrow's
-    # stitch goes; at night the needle lies after the full stop
-    last = days[-1]
-    nwd = (last["weekday"] + 1) % 7
-    nwi = n_weeks if nwd == 0 else n_weeks - 1
-    if night:
-        # the eye just past the full stop, the point resting back under the signature
-        ex, ey = sig_stop[0] + 14, sig_stop[1] + 6
-        thread = f"M{sig_stop[0]:.1f} {sig_stop[1]:.1f}C{sig_stop[0] + 2:.1f} {sig_stop[1] + 8:.1f},{ex - 2:.1f} {ey + 4:.1f},{ex:.1f} {ey:.1f}"
-        tip = math.radians(-14)
-        pin = needle(ex - 34 * math.cos(tip), ey - 34 * math.sin(tip), -14, th)
-    else:
-        px, py = centre(nwi, nwd)
-        ang = -38
-        ex, ey = px + 34 * math.cos(math.radians(ang)), py + 34 * math.sin(math.radians(ang))
-        # out of the top of the R, round the end of the year (clear of its stitches) and up to the eye
-        thread = (f"M{sig_start[0]:.1f} {sig_start[1]:.1f}C{sig_start[0] + 150:.1f} {sig_start[1] - 6:.1f},"
-                  f"{W - 4:.1f} {ey + 70:.1f},{ex:.1f} {ey:.1f}")
-        pin = needle(px, py, ang, th)
-    thread_p = (f'<path class="th" d="{thread}" fill="none" stroke="{th["thread"]}" stroke-width="1" '
-                f'stroke-linecap="round" pathLength="1"/>')
+             text(lead_in, "mono", 13, 0, ty + 24, th["muted"]),
+             text(part, "mono", 13, text_width(lead_in, "mono", 13), ty + 24, th["ink"])]
     height = math.ceil(max(sy + sig_h, ty + 24) + 12)
 
-    # silk with a sheen that runs across once, after the sewing (never at night)
-    grads = []
-    for i, c in enumerate(th["silk"]):
-        hi = "#fff6dc" if theme_name == "light" else "#fff3c4"
-        anim = ("" if night else
-                '<animateTransform attributeName="gradientTransform" type="translate" from="-560 0" to="560 0" '
-                'begin="3.4s" dur="2.4s" fill="freeze"/>')
-        grads.append(
-            f'<linearGradient id="silk{i}" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="{W}" y2="60" '
-            f'gradientTransform="translate(-560 0)"><stop offset="0" stop-color="{c}"/>'
-            f'<stop offset=".44" stop-color="{c}"/><stop offset=".5" stop-color="{hi}"/>'
-            f'<stop offset=".56" stop-color="{c}"/><stop offset="1" stop-color="{c}"/>{anim}</linearGradient>')
-
     style = "<style>" + ("" if night else
-        ".w{opacity:0;animation:st .3s ease-out forwards}@keyframes st{to{opacity:1}}"
-        ".sew{transform-box:fill-box;transform-origin:0 0;transform:scaleX(0);"
-        "animation:sew 1.1s ease-in-out 2.3s forwards}@keyframes sew{to{transform:scaleX(1)}}"
-        ".th{stroke-dasharray:1;stroke-dashoffset:1;animation:dr .7s ease-out 3.4s forwards}"
+        ".g{transform-box:fill-box;transform-origin:50% 100%;transform:scaleY(0);"
+        "animation:gr .7s cubic-bezier(.2,.8,.3,1) forwards}@keyframes gr{to{transform:scaleY(1)}}"
+        ".str{stroke-dasharray:1;stroke-dashoffset:1;animation:dr 1.1s ease-out 1.4s forwards}"
         "@keyframes dr{to{stroke-dashoffset:0}}"
-        "@media (prefers-reduced-motion:reduce){.w{opacity:1;animation:none}.sew{transform:none;animation:none}"
-        ".th{stroke-dashoffset:0;animation:none}}") + "</style>"
+        ".fly{opacity:0;animation:up 1.1s ease-out 1.4s forwards}"
+        "@keyframes up{from{opacity:0;translate:60px 70px}to{opacity:1;translate:0 0}}"
+        ".sway{transform-box:fill-box;transform-origin:50% 100%;animation:tug 1.6s ease-in-out 2.5s both}"
+        "@keyframes tug{0%,100%{rotate:0deg}30%{rotate:7deg}65%{rotate:-4deg}}"
+        "@media (prefers-reduced-motion:reduce){.g,.fly,.sway,.str{animation:none;transform:none;translate:none;"
+        "rotate:none;opacity:1;stroke-dashoffset:0}}") + "</style>"
 
     return (
         f'<svg xmlns="http://www.w3.org/2000/svg" width="{W}" height="{height}" viewBox="0 0 {W} {height}" '
-        f'role="img" aria-label="{NAME}. {HELLO} {TAGLINE} {SITE}">'
-        f"{style}<defs>{''.join(grads)}{mask}</defs>"
+        f'role="img" aria-label="{NAME}. {HELLO} {TAGLINE} {SITE}">{style}'
         f'<rect width="{W}" height="{height}" fill="{th["page"]}"/>'
-        + "".join(head)
-        + traced_p
-        + f'<g fill="none" stroke-width="1.05">{"".join(paths)}{ground}</g>'
-        + sewn
-        + thread_p
-        + pin
-        + "".join(words)
+        + "".join(head) + sky + "".join(groups) + soil + rig + signed + "".join(words)
         + "</svg>"
     )
 
@@ -310,7 +320,7 @@ def main(argv):
     out = Path(argv[3])
     out.mkdir(parents=True, exist_ok=True)
     for name in THEMES:
-        (out / f"phulkari-{name}.svg").write_text(render(cal, days, part, name))
+        (out / f"punjab-{name}.svg").write_text(render(cal, days, part, name))
     print(part)
 
 
