@@ -14,7 +14,7 @@ from fontTools.ttLib import TTFont
 
 HERE = Path(__file__).parent
 CHARS = "".join(chr(c) for c in range(32, 127)) + "·’‘“”–—…éøåæÆØÅ"
-FONTS = {"sans": "IBMPlexSans-Regular.ttf", "sans-bold": "IBMPlexSans-SemiBold.ttf", "mono": "IBMPlexMono-Regular.ttf"}
+FONTS = {"sans": "IBMPlexSans-Regular.ttf", "sans-bold": "IBMPlexSans-SemiBold.ttf", "mono": "SourceCodePro-Regular.ttf"}
 
 
 def outlines(path):

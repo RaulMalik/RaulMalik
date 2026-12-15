@@ -15,8 +15,10 @@ My GitHub contribution calendar as a Punjabi field through the year, redrawn eve
   the moon. With reduced motion asked for, the picture is still.
 - **Pixels.** The crops, soil, kite, spool and moon are pixel art on a 3-unit grid (`PX`), drawn as merged
   runs with crisp edges.
-- **Text** is drawn as glyph outlines of IBM Plex Sans and Mono (OFL, in `fonts/`), and the signature from the
+- **Text** is drawn as glyph outlines of IBM Plex Sans and Source Code Pro (OFL, in `fonts/`), and the signature from the
   outline in `trace.svg`, so no font loads. `make_kit.py` writes both to `kit.json`.
+- **The look** follows raulmalik.com: the field in one grey ink, its gold only for what is in flower or ripe,
+  and the signature beside the name, like a signed letterhead.
 - **The whole picture** links to raulmalik.com.
 
 The workflow `.github/workflows/field.yml` fetches the calendar with its own token every hour, draws both themes

@@ -8,4 +8,4 @@
   src="https://raw.githubusercontent.com/RaulMalik/RaulMalik/output/punjab-light.svg"></picture></a>
 </div>
 
-<sub>The field is my contribution graph as a year in Punjab: a clump of crops a week, taller the busier the week, each the crop of its month, from winter mustard and spring wheat to monsoon rice. The kite flies from today; when it is night in Copenhagen it is reeled in.</sub>
+<sub>My contribution graph as a year in a Punjabi field: a clump of crops a week, taller the busier the week. The kite flies from today and comes down at night in Copenhagen.</sub>
