@@ -28,7 +28,7 @@ W = 846  # the README column at its widest
 PITCH = 14.6  # one week's strip of field
 CROP_H = 92  # the tallest clump, for the busiest weeks
 SITE = "raulmalik.com"
-SIG_W = 214
+SIG_W = 150
 
 THEMES = {
     "light": {
@@ -265,10 +265,15 @@ def render(cal, days, part, theme_name):
         string = f"M{cx:.1f} {ground - 8:.1f}c6 -3 12 2 18 -2"
         flier = kite(cx + 34, ground - 9, 78, th)
     else:
-        kx, ky = W - 150, ground - CROP_H - 44
+        kx, ky, ang = W - 150, ground - CROP_H - 44, 16
+        # the knot where the string is tied, on the spine just below the bow
+        a = math.radians(ang)
+        lx, ly = 0, 4 * 1.3
+        bx, by = kx + lx * math.cos(a) - ly * math.sin(a), ky + lx * math.sin(a) + ly * math.cos(a)
         sky = ""
-        string = (f"M{cx:.1f} {ground - 8:.1f}Q{cx - 18:.1f} {ky + 30:.1f} {kx:.1f} {ky + 19:.1f}")
-        flier = f'<g class="fly">{kite(kx, ky, 16, th, "sway")}</g>'
+        string = f"M{cx:.1f} {ground - 8:.1f}Q{cx - 18:.1f} {by + 12:.1f} {bx:.1f} {by:.1f}"
+        flier = (f'<g class="fly" style="transform-origin:{bx:.1f}px {by:.1f}px">'
+                 f'{kite(kx, ky, ang, th)}</g>')
     line = (f'<path class="str" d="{string}" fill="none" stroke="{th["string"]}" stroke-width=".8" '
             f'pathLength="1"/>')
     rig = line + spool + flier
@@ -278,10 +283,10 @@ def render(cal, days, part, theme_name):
     bx0, by0, bx1, by1 = sig["box"]
     s = SIG_W / (bx1 - bx0)
     sig_h = (by1 - by0) * s
-    sx, sy = W - SIG_W - 34, ground + 20
-    signed = (f'<path transform="translate({sx - bx0 * s:.2f} {sy - by0 * s:.2f}) scale({s:.5f})" d="{sig["d"]}" '
-              f'fill="{th["ink"]}" fill-rule="evenodd"/>')
     ty = ground + 38
+    sx, sy = W - SIG_W - 4, ty + 30 - sig_h
+    signed = (f'<path transform="translate({sx - bx0 * s:.2f} {sy - by0 * s:.2f}) scale({s:.5f})" d="{sig["d"]}" '
+              f'fill="{th["muted"]}" fill-rule="evenodd"/>')
     start = datetime.fromisoformat(days[0]["date"]).strftime("%b %Y")
     lead_in = f"since {start} · {PLACE}, "
     words = [text(SITE, "mono", 16, 0, ty, th["ink"]),
@@ -294,11 +299,11 @@ def render(cal, days, part, theme_name):
         "animation:gr .7s cubic-bezier(.2,.8,.3,1) forwards}@keyframes gr{to{transform:scaleY(1)}}"
         ".str{stroke-dasharray:1;stroke-dashoffset:1;animation:dr 1.1s ease-out 1.4s forwards}"
         "@keyframes dr{to{stroke-dashoffset:0}}"
-        ".fly{opacity:0;animation:up 1.1s ease-out 1.4s forwards}"
-        "@keyframes up{from{opacity:0;translate:60px 70px}to{opacity:1;translate:0 0}}"
-        ".sway{transform-box:fill-box;transform-origin:50% 100%;animation:tug 1.6s ease-in-out 2.5s both}"
-        "@keyframes tug{0%,100%{rotate:0deg}30%{rotate:7deg}65%{rotate:-4deg}}"
-        "@media (prefers-reduced-motion:reduce){.g,.fly,.sway,.str{animation:none;transform:none;translate:none;"
+        ".fly{transform-box:view-box;opacity:0;"
+        "animation:show .4s ease-out 2.2s forwards,tug 2.6s ease-in-out 2.4s both}"
+        "@keyframes show{to{opacity:1}}"
+        "@keyframes tug{0%,100%{rotate:0deg}35%{rotate:2.5deg}70%{rotate:-1.5deg}}"
+        "@media (prefers-reduced-motion:reduce){.g,.fly,.str{animation:none;transform:none;"
         "rotate:none;opacity:1;stroke-dashoffset:0}}") + "</style>"
 
     return (
