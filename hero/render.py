@@ -9,6 +9,8 @@ pictures load no font.
 """
 import hashlib
 import json
+import os
+import re
 import math
 import sys
 from datetime import date, datetime
@@ -28,6 +30,11 @@ W = 846  # the README column at its widest
 PITCH = 14.6  # one week's strip of field
 CROP_H = 92  # the tallest clump, for the busiest weeks
 SITE = "raulmalik.com"
+LANGS = "Python · C++ · Rust"
+# Simple Icons (CC0): python, cplusplus, rust, drawn in the field's muted ink
+ICONS = [(n, re.search(r' d="([^"]+)"', (HERE / "icons" / f"{f}.svg").read_text()).group(1))
+         for n, f in [("Python", "python"), ("C++", "cplusplus"), ("Rust", "rust")]]
+LANG_STYLE = os.environ.get("LANG_STYLE", "icons")
 SIG_W = 118
 
 THEMES = {
@@ -215,6 +222,29 @@ def charkhi(x, ground, th):
             f'<path d="M-4 -7.5h8M-4 -5.5h8" stroke="{th["string"]}" stroke-width=".5"/></g>')
 
 
+def langs(ty, th):
+    """The three languages at the right end of the site line: as words, logos with names, or logos alone."""
+    if LANG_STYLE == "text":
+        return text(LANGS, "mono", 13, W - 4, ty, th["muted"], anchor="end")
+    if LANG_STYLE == "icons":
+        size, out, x = 18, [], W - 4
+        for name, d in reversed(ICONS):
+            x -= size
+            out.append(f'<path transform="translate({x:.1f} {ty - size + 3:.1f}) scale({size / 24:.4f})" d="{d}" '
+                       f'fill="{th["muted"]}"><title>{name}</title></path>')
+            x -= 14
+        return "".join(out)
+    size, gap, out, x = 15, 6, [], W - 4
+    for name, d in reversed(ICONS):
+        x -= text_width(name, "mono", 13)
+        out.append(text(name, "mono", 13, x, ty, th["muted"]))
+        x -= gap + size
+        out.append(f'<path transform="translate({x:.1f} {ty - size + 2:.1f}) scale({size / 24:.4f})" d="{d}" '
+                   f'fill="{th["muted"]}"/>')
+        x -= 18
+    return "".join(out)
+
+
 def render(cal, days, part, theme_name):
     th = THEMES[theme_name]
     night = part == "night"
@@ -290,7 +320,8 @@ def render(cal, days, part, theme_name):
     lead_in = f"since {start} · {PLACE}, "
     words = [text(SITE, "mono", 16, 0, ty, th["ink"]),
              text(lead_in, "mono", 13, 0, ty + 24, th["muted"]),
-             text(part, "mono", 13, text_width(lead_in, "mono", 13), ty + 24, th["ink"])]
+             text(part, "mono", 13, text_width(lead_in, "mono", 13), ty + 24, th["ink"]),
+             langs(ty, th)]
     height = math.ceil(ty + 24 + 12)
 
     style = "<style>" + ("" if night else
@@ -306,7 +337,7 @@ def render(cal, days, part, theme_name):
 
     return (
         f'<svg xmlns="http://www.w3.org/2000/svg" width="{W}" height="{height}" viewBox="0 0 {W} {height}" '
-        f'role="img" aria-label="{NAME}. {HELLO} {TAGLINE} {SITE}">{style}'
+        f'role="img" aria-label="{NAME}. {HELLO} {TAGLINE} {LANGS}. {SITE}">{style}'
         f'<rect width="{W}" height="{height}" fill="{th["page"]}"/>'
         + "".join(head) + sky + "".join(groups) + soil + rig + signed + "".join(words)
         + "</svg>"

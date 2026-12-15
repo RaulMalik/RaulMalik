@@ -17,6 +17,8 @@ My GitHub contribution calendar as a Punjabi field through the year, redrawn eve
   runs with crisp edges.
 - **Text** is drawn as glyph outlines of IBM Plex Sans and Source Code Pro (OFL, in `fonts/`), and the signature from the
   outline in `trace.svg`, so no font loads. `make_kit.py` writes both to `kit.json`.
+- **Languages** are the Python, C++ and Rust logos from [Simple Icons](https://simpleicons.org) (CC0, in `icons/`),
+  drawn in the same grey as the captions.
 - **The look** follows raulmalik.com: the field in one grey ink, its gold only for what is in flower or ripe,
   and the signature beside the name, like a signed letterhead.
 - **The whole picture** links to raulmalik.com.
